@@ -3,9 +3,6 @@ FROM nvidia/cuda:12.8.2-devel-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Upgrade pip
-RUN pip install --upgrade pip
-
 # --- Base packages
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -56,6 +53,9 @@ RUN apt-get update && \
     update-alternatives --set g++ /usr/bin/g++-14 && \
     update-alternatives --set gfortran /usr/bin/gfortran-14 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Upgrade pip
+RUN pip install --upgrade pip
 
 COPY ../* /
 RUN chmod +x /docker/entrypoint.sh
