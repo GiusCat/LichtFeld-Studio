@@ -1,8 +1,10 @@
 ARG CUDA_VERSION
-FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04
+FROM nvidia/cuda:12.8.2-devel-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Upgrade pip
+RUN pip3 install --upgrade pip
 
 # --- Base packages
 RUN apt-get update && \
@@ -55,54 +57,46 @@ RUN apt-get update && \
     update-alternatives --set gfortran /usr/bin/gfortran-14 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY ../* /
+RUN chmod +x /docker/entrypoint.sh
 
-# --- User Setup
-ARG USER_UID
-ARG USER_GID
-ARG USERNAME
+WORKDIR /
 
-RUN set -eux; \
-# Remove user with same UID if exists
-EXISTING_USER_BY_UID=$(getent passwd "${USER_UID}" | cut -d: -f1 || true); \
-if [ -n "$EXISTING_USER_BY_UID" ]; then \
-userdel -r "$EXISTING_USER_BY_UID" || true; \
-fi; \
-\
-# Remove user with same name if exists
-if id "${USERNAME}" >/dev/null 2>&1; then \
-userdel -r "${USERNAME}" || true; \
-fi; \
-\
-# Remove group with same GID if exists
-if getent group "${USER_GID}" >/dev/null; then \
-groupdel "$(getent group "${USER_GID}" | cut -d: -f1)"; \
-fi; \
-\
-# Remove group with same name if exists
-if getent group "${USERNAME}" >/dev/null; then \
-groupdel "${USERNAME}"; \
-fi; \
-\
-# Now create group and user cleanly
-groupadd --gid "${USER_GID}" "${USERNAME}"; \
-useradd -m -u "${USER_UID}" -g "${USER_GID}" "${USERNAME}"; \
-usermod -aG sudo "${USERNAME}"; \
-echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers
+# Add the eidoslab group to the image
+# not sure it is really needed but ok
+RUN addgroup --gid 1337 eidoslab
+
+# This is wandb stuff
+RUN mkdir /.config
+RUN chmod 775 /.config
+RUN chown -R :1337 /.config
+
+RUN mkdir -p /.local/share/wandb/artifacts/staging
+RUN chmod 775 -R /.local/share/wandb/artifacts/staging
+RUN chown -R :1337 /.local/share/wandb
+
+# For pytorch checkpoints
+RUN mkdir /.cache
+RUN chmod 775 /.cache
+RUN chown -R :1337 /.cache
+
+# General purpose /data folder
+RUN mkdir /data
+RUN chmod 775 /data
+RUN chown -R :1337 /data
+
+# Default mount point for the JSON training config
+RUN mkdir /config
+RUN chmod 775 /config
+RUN chown -R :1337 /config
 
 # Set environment
-ENV USER=${USERNAME}
-ENV HOME=/home/${USERNAME}
-WORKDIR /home/${USERNAME}
 
-USER ${USERNAME}
+RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg && \
+    cd /vcpkg && ./bootstrap-vcpkg.sh -disableMetrics
 
-RUN git clone https://github.com/microsoft/vcpkg.git ${HOME}/vcpkg && \
-    cd ${HOME}/vcpkg && ./bootstrap-vcpkg.sh -disableMetrics
-
-RUN echo 'export VCPKG_ROOT=$HOME/vcpkg' >> $HOME/.bashrc && \
-    echo 'export PATH=$VCPKG_ROOT:$PATH' >> $HOME/.bashrc
+RUN echo 'export VCPKG_ROOT=/vcpkg' >> /.bashrc && \
+    echo 'export PATH=$VCPKG_ROOT:$PATH' >> /.bashrc
 
 RUN ARCH=$(uname -m) && wget https://github.com/Kitware/CMake/releases/download/v4.0.3/cmake-4.0.3-linux-${ARCH}.sh && \
     chmod +x cmake-4.0.3-linux-${ARCH}.sh && \
@@ -110,23 +104,25 @@ RUN ARCH=$(uname -m) && wget https://github.com/Kitware/CMake/releases/download/
     rm cmake-4.0.3-linux-${ARCH}.sh
 
 # Modified from https://github.com/jmhardison/dockercolorlogo
-RUN echo '#!/bin/sh' >> ${HOME}/.docker_whale && \
-    echo 'colorred="\033[31m"' >> ${HOME}/.docker_whale && \
-    echo 'colorpowder_blue="\033[1;36m"' >> ${HOME}/.docker_whale && \
-    echo 'colorblue="\033[34m"' >> ${HOME}/.docker_whale && \
-    echo 'colornormal="\033[0m"' >> ${HOME}/.docker_whale && \
-    echo 'colorwhite="\033[97m"' >> ${HOME}/.docker_whale && \
-    echo 'colorlightgrey="\033[90m"' >> ${HOME}/.docker_whale && \
-    echo '' >> ${HOME}/.docker_whale && \
-    echo 'printf "                   ${colorred} ##       ${colorlightgrey} .         \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "             ${colorred} ## ## ##      ${colorlightgrey} ==         \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "           ${colorred}## ## ## ##      ${colorlightgrey}===         \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "       /\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\\\___/ ===       \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "  ${colorblue}~~~ ${colorlightgrey}{${colorblue}~~ ~~~~ ~~~ ~~~~ ~~ ~ ${colorlightgrey}/  ===- ${colorblue}~~~${colorlightgrey}\n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "       \\\______${colorwhite} o ${colorlightgrey}         __/           \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "         \\\    \\\        __/            \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "          \\\____\\\______/               \n"' >> ${HOME}/.docker_whale && \
-    echo 'printf "\n${colorwhite}Welcome to LichtFeld-Studio dev container!${colornormal}\n"' >> ${HOME}/.docker_whale && \
+RUN echo '#!/bin/sh' >> /.docker_whale && \
+    echo 'colorred="\033[31m"' >> /.docker_whale && \
+    echo 'colorpowder_blue="\033[1;36m"' >> /.docker_whale && \
+    echo 'colorblue="\033[34m"' >> /.docker_whale && \
+    echo 'colornormal="\033[0m"' >> /.docker_whale && \
+    echo 'colorwhite="\033[97m"' >> /.docker_whale && \
+    echo 'colorlightgrey="\033[90m"' >> /.docker_whale && \
+    echo '' >> /.docker_whale && \
+    echo 'printf "                   ${colorred} ##       ${colorlightgrey} .         \n"' >> /.docker_whale && \
+    echo 'printf "             ${colorred} ## ## ##      ${colorlightgrey} ==         \n"' >> /.docker_whale && \
+    echo 'printf "           ${colorred}## ## ## ##      ${colorlightgrey}===         \n"' >> /.docker_whale && \
+    echo 'printf "       /\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\\\___/ ===       \n"' >> /.docker_whale && \
+    echo 'printf "  ${colorblue}~~~ ${colorlightgrey}{${colorblue}~~ ~~~~ ~~~ ~~~~ ~~ ~ ${colorlightgrey}/  ===- ${colorblue}~~~${colorlightgrey}\n"' >> /.docker_whale && \
+    echo 'printf "       \\\______${colorwhite} o ${colorlightgrey}         __/           \n"' >> /.docker_whale && \
+    echo 'printf "         \\\    \\\        __/            \n"' >> /.docker_whale && \
+    echo 'printf "          \\\____\\\______/               \n"' >> /.docker_whale && \
+    echo 'printf "\n${colorwhite}Welcome to LichtFeld-Studio dev container!${colornormal}\n"' >> /.docker_whale && \
     echo "bash \$HOME/.docker_whale" >> ${HOME}/.bashrc
     
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja
+
+RUN cmake --build build -- -j12
