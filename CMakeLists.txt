@@ -371,6 +371,10 @@ endif()
 # Minimum SM for PTX-only (75=Turing, 80=Ampere, 86=GA102, 89=Ada, 90=Hopper)
 set(BUILD_CUDA_MIN_SM "75" CACHE STRING "Minimum SM for PTX-only builds")
 
+# Build for this compute capability instead of querying nvidia-smi, for builds where no GPU is
+# visible (docker build). Same X.Y form nvidia-smi prints, e.g. 8.9. Skips the driver check.
+set(LFS_CUDA_COMPUTE_CAP "" CACHE STRING "GPU compute capability to build for (e.g. 8.9); empty detects it with nvidia-smi")
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -417,7 +421,14 @@ if(NVIDIA_SMI)
         set(NVIDIA_SMI_FAILED TRUE)
     endif()
 endif()
-if(NVIDIA_SMI AND NOT NVIDIA_SMI_FAILED)
+if(NOT LFS_CUDA_COMPUTE_CAP STREQUAL "")
+    if(NOT LFS_CUDA_COMPUTE_CAP MATCHES "^[0-9]+\\.[0-9]+$")
+        message(FATAL_ERROR "LFS_CUDA_COMPUTE_CAP must look like 8.9, got '${LFS_CUDA_COMPUTE_CAP}'")
+    endif()
+    message(STATUS "Using requested GPU compute capability: ${LFS_CUDA_COMPUTE_CAP}")
+    set(DETECTED_COMPUTE_CAP "${LFS_CUDA_COMPUTE_CAP}")
+    string(REPLACE "." "" LichtFeld-Studio_CUDA_ARCH "${DETECTED_COMPUTE_CAP}")
+elseif(NVIDIA_SMI AND NOT NVIDIA_SMI_FAILED)
     message(STATUS "Detected NVIDIA driver: ${NVIDIA_DRIVER_VERSION}")
     if(NVIDIA_DRIVER_VERSION VERSION_LESS "570")
         message(FATAL_ERROR "NVIDIA driver ${NVIDIA_DRIVER_VERSION} is too old. "

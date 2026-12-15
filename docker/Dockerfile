@@ -97,8 +97,9 @@ RUN chown -R :1337 /config
 RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg && \
     cd /vcpkg && ./bootstrap-vcpkg.sh -disableMetrics
 
-RUN echo 'export VCPKG_ROOT=/vcpkg' >> /.bashrc && \
-    echo 'export PATH=$VCPKG_ROOT:$PATH' >> /.bashrc
+# ENV, not a .bashrc export: RUN steps use a non-interactive /bin/sh that reads no .bashrc
+ENV VCPKG_ROOT=/vcpkg
+ENV PATH=/vcpkg:$PATH
 
 WORKDIR /lichtfeld
 
@@ -127,6 +128,14 @@ RUN echo '#!/bin/sh' >> /.docker_whale && \
     echo 'printf "\n${colorwhite}Welcome to LichtFeld-Studio dev container!${colornormal}\n"' >> /.docker_whale && \
     echo "bash \$HOME/.docker_whale" >> ${HOME}/.bashrc
     
-RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja
+# No GPU is visible during docker build, so the host passes the compute capability to build for:
+#   --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1)
+ARG LFS_CUDA_COMPUTE_CAP
+RUN if [ -z "$LFS_CUDA_COMPUTE_CAP" ]; then \
+        echo "LFS_CUDA_COMPUTE_CAP is not set: pass" \
+             "--build-arg LFS_CUDA_COMPUTE_CAP=\$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1)" >&2; \
+        exit 1; \
+    fi && \
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja -DLFS_CUDA_COMPUTE_CAP="$LFS_CUDA_COMPUTE_CAP"
 
 RUN cmake --build build -- -j12
