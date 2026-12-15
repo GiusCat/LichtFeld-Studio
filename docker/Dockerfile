@@ -54,13 +54,15 @@ RUN apt-get update && \
     update-alternatives --set gfortran /usr/bin/gfortran-14 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Upgrade pip
-RUN pip install --upgrade pip
+RUN mkdir /lichtfeld
+RUN chmod 775 -R /lichtfeld
+RUN chown -R :1337 /lichtfeld
 
-COPY ../* /
-RUN chmod +x /docker/entrypoint.sh
+COPY ./ /lichtfeld/
 
-WORKDIR /
+RUN chmod +x /lichtfeld/docker/entrypoint.sh
+
+WORKDIR /lichtfeld
 
 # Add the eidoslab group to the image
 # not sure it is really needed but ok
@@ -97,6 +99,8 @@ RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg && \
 
 RUN echo 'export VCPKG_ROOT=/vcpkg' >> /.bashrc && \
     echo 'export PATH=$VCPKG_ROOT:$PATH' >> /.bashrc
+
+WORKDIR /lichtfeld
 
 RUN ARCH=$(uname -m) && wget https://github.com/Kitware/CMake/releases/download/v4.0.3/cmake-4.0.3-linux-${ARCH}.sh && \
     chmod +x cmake-4.0.3-linux-${ARCH}.sh && \
