@@ -64,6 +64,11 @@ RUN chmod +x /lichtfeld/docker/entrypoint.sh
 
 WORKDIR /lichtfeld
 
+# The context is copied as-is, so fetch the submodules (external/libvterm) if the host didn't
+RUN if [ ! -f external/libvterm/include/vterm.h ]; then \
+        git submodule update --init --recursive; \
+    fi
+
 # Add the eidoslab group to the image
 # not sure it is really needed but ok
 RUN addgroup --gid 1337 eidoslab
