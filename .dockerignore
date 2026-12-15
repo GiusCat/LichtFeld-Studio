@@ -1,0 +1,8 @@
+# A host build tree would be copied into the image, and `cmake -B build`
+# there would reject its foreign CMakeCache.txt.
+/build/
+
+# Docker reads these itself; kept out of `COPY ./` so editing them doesn't
+# invalidate that layer and every build step after it.
+/docker/Dockerfile
+/.dockerignore
