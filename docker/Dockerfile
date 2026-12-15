@@ -74,9 +74,11 @@ RUN chmod +x /lichtfeld/docker/entrypoint.sh
 
 WORKDIR /lichtfeld
 
-# The context is copied as-is, so fetch the submodules (external/libvterm) if the host didn't
+# .git is left out of the context (.dockerignore), so the submodules (external/libvterm) must
+# already be checked out on the host. Fail here rather than minutes later in the configure step.
 RUN if [ ! -f external/libvterm/include/vterm.h ]; then \
-        git submodule update --init --recursive; \
+        echo "external/libvterm is empty: run 'git submodule update --init --recursive' before docker build" >&2; \
+        exit 1; \
     fi
 
 # Add the eidoslab group to the image
@@ -159,24 +161,39 @@ RUN cmake --build build -- -j12
 
 # CUDA forward compatibility: LichtFeld needs CUDA 12.8 (driver >= 570). On data-center GPUs
 # (A40, A100, ...) these 12.8 user-space driver libs also run on an older driver such as 535.
+# The libs must sit in /usr/local/cuda/compat, where the entrypoint script below (and the NVIDIA
+# container runtime) look for them; link that path to wherever the package put them.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends cuda-compat-12-8 && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    compat_lib=$(find /usr -name 'libcuda.so.1' -not -path '*/stubs/*' 2>/dev/null | head -n1) && \
+    if [ -z "$compat_lib" ]; then \
+        echo "cuda-compat-12-8 installed no libcuda.so.1; its files:" >&2; \
+        dpkg -L cuda-compat-12-8 >&2; \
+        exit 1; \
+    fi && \
+    echo "CUDA compat libcuda: $compat_lib" && \
+    { [ -e /usr/local/cuda/compat/libcuda.so.1 ] || ln -sfn "$(dirname "$compat_lib")" /usr/local/cuda/compat; } && \
+    ls -l /usr/local/cuda/compat/
 
 # The image's entrypoint (/opt/nvidia/nvidia_entrypoint.sh) sources entrypoint.d/*.sh before it
 # runs the command. Use the compat libs only on a host whose driver is older than them: with a
 # newer driver they would make CUDA fail.
 COPY <<'EOF' /opt/nvidia/entrypoint.d/60-cuda-compat.sh
 _lfs_compat_major=$(basename "$(readlink -f /usr/local/cuda/compat/libcuda.so.1 2>/dev/null)" | sed -n 's/^libcuda\.so\.\([0-9]*\)\..*/\1/p')
-_lfs_host_major=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | cut -d. -f1)
-[ -z "$_lfs_host_major" ] && _lfs_host_major=$(head -n1 /proc/driver/nvidia/version 2>/dev/null | grep -o -E '[0-9]{3,}\.[0-9]+' | head -n1 | cut -d. -f1)
+# The NVIDIA runtime mounts the host's libcuda.so.<driver version> whenever CUDA is usable;
+# nvidia-smi is there only with the "utility" capability.
+_lfs_host_major=$(ls /usr/lib/*-linux-gnu/libcuda.so.*.* 2>/dev/null | sed -n 's/.*libcuda\.so\.\([0-9]*\)\..*/\1/p' | head -n1)
+[ -z "$_lfs_host_major" ] && _lfs_host_major=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | cut -d. -f1)
 if [ -n "$_lfs_compat_major" ] && [ -n "$_lfs_host_major" ] && [ "$_lfs_host_major" -lt "$_lfs_compat_major" ]; then
     export LD_LIBRARY_PATH="/usr/local/cuda/compat${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    echo "CUDA forward compatibility on: host driver $_lfs_host_major < compat $_lfs_compat_major"
+    echo "CUDA forward compatibility: on (host driver $_lfs_host_major, compat $_lfs_compat_major)"
+else
+    echo "CUDA forward compatibility: off (host driver ${_lfs_host_major:-unknown}, compat ${_lfs_compat_major:-missing})"
 fi
 unset _lfs_compat_major _lfs_host_major
 EOF
 
 
 # docker build -t eidos-service.di.unito.it/catalano/lichtfeld:latest -f docker/Dockerfile --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1) . --progress=plain
-# submit -g 1 -n gaussians eidos-service.di.unito.it/catalano/lichtfeld:latest /lichtfeld/build/LichtFeld-Studio --headless --config /scratch/gaussian/ --gpus all -d /scratch/gaussians/stairs -o /scratch/gaussians/stairs/output --export ply
+# submit -g 1 -n gaussians eidos-service.di.unito.it/catalano/lichtfeld:latest /lichtfeld/build/LichtFeld-Studio --headless --config /scratch/gaussians/stairs/config.json -d /scratch/gaussians/stairs -o /scratch/gaussians/stairs/output --export ply

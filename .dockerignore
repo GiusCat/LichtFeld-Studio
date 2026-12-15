@@ -6,3 +6,8 @@
 # invalidate that layer and every build step after it.
 /docker/Dockerfile
 /.dockerignore
+
+# Every commit or pull changes .git, which would invalidate `COPY ./` and rebuild
+# everything. Without it the submodules must be checked out on the host, and the
+# build version reads "unknown".
+/.git
