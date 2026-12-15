@@ -157,6 +157,26 @@ RUN --mount=type=cache,target=/var/cache/vcpkg,sharing=locked \
 
 RUN cmake --build build -- -j12
 
+# CUDA forward compatibility: LichtFeld needs CUDA 12.8 (driver >= 570). On data-center GPUs
+# (A40, A100, ...) these 12.8 user-space driver libs also run on an older driver such as 535.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends cuda-compat-12-8 && \
+    rm -rf /var/lib/apt/lists/*
+
+# The image's entrypoint (/opt/nvidia/nvidia_entrypoint.sh) sources entrypoint.d/*.sh before it
+# runs the command. Use the compat libs only on a host whose driver is older than them: with a
+# newer driver they would make CUDA fail.
+COPY <<'EOF' /opt/nvidia/entrypoint.d/60-cuda-compat.sh
+_lfs_compat_major=$(basename "$(readlink -f /usr/local/cuda/compat/libcuda.so.1 2>/dev/null)" | sed -n 's/^libcuda\.so\.\([0-9]*\)\..*/\1/p')
+_lfs_host_major=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 | cut -d. -f1)
+[ -z "$_lfs_host_major" ] && _lfs_host_major=$(head -n1 /proc/driver/nvidia/version 2>/dev/null | grep -o -E '[0-9]{3,}\.[0-9]+' | head -n1 | cut -d. -f1)
+if [ -n "$_lfs_compat_major" ] && [ -n "$_lfs_host_major" ] && [ "$_lfs_host_major" -lt "$_lfs_compat_major" ]; then
+    export LD_LIBRARY_PATH="/usr/local/cuda/compat${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    echo "CUDA forward compatibility on: host driver $_lfs_host_major < compat $_lfs_compat_major"
+fi
+unset _lfs_compat_major _lfs_host_major
+EOF
+
 
 # docker build -t eidos-service.di.unito.it/catalano/lichtfeld:latest -f docker/Dockerfile --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1) . --progress=plain
 # submit -g 1 -n gaussians eidos-service.di.unito.it/catalano/lichtfeld:latest /lichtfeld/build/LichtFeld-Studio --headless --config /scratch/gaussian/ --gpus all -d /scratch/gaussians/stairs -o /scratch/gaussians/stairs/output --export ply
