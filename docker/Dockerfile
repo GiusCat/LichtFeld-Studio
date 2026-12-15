@@ -88,6 +88,10 @@ RUN mkdir /.config
 RUN chmod 775 /.config
 RUN chown -R :1337 /.config
 
+RUN mkdir /.lichtfeld
+RUN chmod 775 /.lichtfeld
+RUN chown -R :1337 /.lichtfeld
+
 RUN mkdir -p /.local/share/wandb/artifacts/staging
 RUN chmod 775 -R /.local/share/wandb/artifacts/staging
 RUN chown -R :1337 /.local/share/wandb
@@ -155,3 +159,4 @@ RUN cmake --build build -- -j12
 
 
 # docker build -t eidos-service.di.unito.it/catalano/lichtfeld:latest -f docker/Dockerfile --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1) . --progress=plain
+# submit -g 1 -n gaussians eidos-service.di.unito.it/catalano/lichtfeld:latest /lichtfeld/build/LichtFeld-Studio --headless --config /scratch/gaussian/ --gpus all -d /scratch/gaussians/stairs -o /scratch/gaussians/stairs/output --export ply
