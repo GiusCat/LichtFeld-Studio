@@ -58,6 +58,16 @@ RUN mkdir /lichtfeld
 RUN chmod 775 -R /lichtfeld
 RUN chown -R :1337 /lichtfeld
 
+# vcpkg before the sources, keyed on vcpkg.json alone: a source change then keeps this checkout,
+# and with it the package hashes the vcpkg binary cache (configure step below) is looked up by.
+COPY vcpkg.json /tmp/vcpkg.json
+RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg && \
+    cd /vcpkg && ./bootstrap-vcpkg.sh -disableMetrics
+
+# ENV, not a .bashrc export: RUN steps use a non-interactive /bin/sh that reads no .bashrc
+ENV VCPKG_ROOT=/vcpkg
+ENV PATH=/vcpkg:$PATH
+
 COPY ./ /lichtfeld/
 
 RUN chmod +x /lichtfeld/docker/entrypoint.sh
@@ -97,15 +107,6 @@ RUN mkdir /config
 RUN chmod 775 /config
 RUN chown -R :1337 /config
 
-# Set environment
-
-RUN git clone https://github.com/microsoft/vcpkg.git /vcpkg && \
-    cd /vcpkg && ./bootstrap-vcpkg.sh -disableMetrics
-
-# ENV, not a .bashrc export: RUN steps use a non-interactive /bin/sh that reads no .bashrc
-ENV VCPKG_ROOT=/vcpkg
-ENV PATH=/vcpkg:$PATH
-
 WORKDIR /lichtfeld
 
 RUN ARCH=$(uname -m) && wget https://github.com/Kitware/CMake/releases/download/v4.0.3/cmake-4.0.3-linux-${ARCH}.sh && \
@@ -135,12 +136,22 @@ RUN echo '#!/bin/sh' >> /.docker_whale && \
     
 # No GPU is visible during docker build, so the host passes the compute capability to build for:
 #   --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1)
+# Python stubs are off because generating them imports the module, which needs libcuda.so.1
+# from the driver; the driver is only mounted when the container runs. The stubs are only for IDEs.
+# The BuildKit cache mount keeps vcpkg's built packages across builds (it is not part of the image),
+# so a rebuild restores them instead of compiling them again. `docker builder prune` clears it.
 ARG LFS_CUDA_COMPUTE_CAP
-RUN if [ -z "$LFS_CUDA_COMPUTE_CAP" ]; then \
+RUN --mount=type=cache,target=/var/cache/vcpkg,sharing=locked \
+    if [ -z "$LFS_CUDA_COMPUTE_CAP" ]; then \
         echo "LFS_CUDA_COMPUTE_CAP is not set: pass" \
              "--build-arg LFS_CUDA_COMPUTE_CAP=\$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1)" >&2; \
         exit 1; \
     fi && \
-    cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja -DLFS_CUDA_COMPUTE_CAP="$LFS_CUDA_COMPUTE_CAP"
+    VCPKG_DEFAULT_BINARY_CACHE=/var/cache/vcpkg \
+    cmake -B build -DCMAKE_BUILD_TYPE=Release -G Ninja -DLFS_CUDA_COMPUTE_CAP="$LFS_CUDA_COMPUTE_CAP" \
+        -DBUILD_PYTHON_STUBS=OFF
 
 RUN cmake --build build -- -j12
+
+
+# docker build -t eidos-service.di.unito.it/catalano/lichtfeld:latest -f docker/Dockerfile --build-arg LFS_CUDA_COMPUTE_CAP=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n1) . --progress=plain
