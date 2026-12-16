@@ -161,19 +161,18 @@ RUN cmake --build build -- -j12
 
 # CUDA forward compatibility: LichtFeld needs CUDA 12.8 (driver >= 570). On data-center GPUs
 # (A40, A100, ...) these 12.8 user-space driver libs also run on an older driver such as 535.
-# The libs must sit in /usr/local/cuda/compat, where the entrypoint script below (and the NVIDIA
-# container runtime) look for them; link that path to wherever the package put them.
+# The base image ships a docs-only cuda-compat-12-8 placeholder (575.57.08, not in NVIDIA's repo)
+# whose higher version stops apt from installing the real one, so ask for a real 570 release.
+# It puts the libs in /usr/local/cuda/compat, where the entrypoint script below looks for them.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends cuda-compat-12-8 && \
+    apt-get install -y --no-install-recommends --allow-downgrades --allow-change-held-packages \
+        cuda-compat-12-8=570.211.01-0ubuntu1 && \
     rm -rf /var/lib/apt/lists/* && \
-    compat_lib=$(find /usr -name 'libcuda.so.1' -not -path '*/stubs/*' 2>/dev/null | head -n1) && \
-    if [ -z "$compat_lib" ]; then \
-        echo "cuda-compat-12-8 installed no libcuda.so.1; its files:" >&2; \
+    if [ ! -e /usr/local/cuda/compat/libcuda.so.1 ]; then \
+        echo "cuda-compat-12-8 installed no /usr/local/cuda/compat/libcuda.so.1; its files:" >&2; \
         dpkg -L cuda-compat-12-8 >&2; \
         exit 1; \
     fi && \
-    echo "CUDA compat libcuda: $compat_lib" && \
-    { [ -e /usr/local/cuda/compat/libcuda.so.1 ] || ln -sfn "$(dirname "$compat_lib")" /usr/local/cuda/compat; } && \
     ls -l /usr/local/cuda/compat/
 
 # The image's entrypoint (/opt/nvidia/nvidia_entrypoint.sh) sources entrypoint.d/*.sh before it
